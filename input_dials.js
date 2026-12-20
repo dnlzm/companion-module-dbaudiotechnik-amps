@@ -30,6 +30,7 @@ export const inputDialVariables = [
 		{ variableId: `in_${c.id}_gain_text`, name: `Input ${c.label}: gain as R1 shows it, e.g. -33,5 dB` },
 		{ variableId: `in_${c.id}_on`, name: `Input ${c.label}: 1 when the input is on in the routing` },
 		...(c.source ? [{ variableId: `in_${c.id}_source`, name: `Input ${c.label}: subscribed stream and channel` }] : []),
+			...(c.source ? [{ variableId: `in_${c.id}_talker`, name: `Input ${c.label}: first 4 characters of the talker ID (after 0x)` }] : []),
 	]),
 	{ variableId: 'in_delay_ms', name: 'Delay in ms' },
 	{ variableId: 'in_delay_text', name: 'Delay as text, e.g. 1,1 ms' },
@@ -39,7 +40,7 @@ export const inputDialVariables = [
 ]
 
 // The role map is cached per connection (a reconnect creates a new remoteDevice)
-async function getRole(self, path) {
+export async function getRole(self, path) {
 	if (self.inputRoleMap?.device !== self.remoteDevice) {
 		self.inputRoleMap = { device: self.remoteDevice, map: self.remoteDevice.get_role_map() }
 	}
@@ -49,8 +50,8 @@ async function getRole(self, path) {
 }
 
 // Getters return [value, min, max]; text getters return the string
-const first = (r) => (typeof r === 'string' ? r : (r?.values ?? r?.value ?? r)?.[0] ?? r)
-const triple = (r) => r?.values ?? r
+export const first = (r) => (typeof r === 'string' ? r : (r?.values ?? r?.value ?? r)?.[0] ?? r)
+export const triple = (r) => r?.values ?? r
 
 const delayText = (ms) => `${ms < 100 ? num(round(ms, 1), 1) : num(Math.round(ms), 0)} ms`
 
@@ -60,7 +61,11 @@ async function readChannel(self, c, vars) {
 		vars[`in_${c.id}_gain`] = round(gain, 1)
 		vars[`in_${c.id}_gain_text`] = gainText(gain)
 		vars[`in_${c.id}_on`] = Number(first(await (await getRole(self, c.enable)).GetPosition())) === 1 ? 1 : 0
-		if (c.source) vars[`in_${c.id}_source`] = String(first(await (await getRole(self, c.source)).GetString())).replace(/\s+/g, ' ')
+		if (c.source) {
+			const src = String(first(await (await getRole(self, c.source)).GetString())).replace(/\s+/g, ' ')
+			vars[`in_${c.id}_source`] = src
+			vars[`in_${c.id}_talker`] = /0x([0-9a-f]{4})/i.exec(src)?.[1]?.toUpperCase() ?? ''
+		}
 	} catch (e) {
 		self.log('warn', `Input dials: could not read ${c.label}: ${e?.message ?? e}`)
 	}
@@ -124,6 +129,7 @@ export function initInputDials(self) {
 			const change = () => enqueue(self, 'follow', () => refreshChannel(self, c))
 			await watch(c.gain, ['OnGainChanged'], change)
 			await watch(c.enable, ['OnPositionChanged'], change)
+			if (c.source) await watch(c.source, ['OnStringChanged'], change)
 		}
 		const change = () => enqueue(self, 'follow', () => refreshDelayCpl(self))
 		await watch(DELAY, ['OnSettingChanged'], change)

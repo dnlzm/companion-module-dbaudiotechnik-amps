@@ -1,5 +1,6 @@
 import { eqDialVariables } from './eq_dials.js'
 import { inputDialVariables } from './input_dials.js'
+import { operateVariables } from './operate_dials.js'
 export async function updateV(self) {
 	const varList = [
 		{ variableId: 'amp_type', name: 'Amp Type' },
@@ -91,5 +92,5 @@ export async function updateV(self) {
 		)
 	}
 
-	self.setVariableDefinitions([...varList, ...eqDialVariables, ...(self.type === 'U357N' ? inputDialVariables : [])])
+	self.setVariableDefinitions([...varList, ...eqDialVariables, ...(self.type === 'U357N' ? [...inputDialVariables, ...operateVariables] : [])])
 }

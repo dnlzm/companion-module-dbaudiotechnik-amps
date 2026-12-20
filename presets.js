@@ -1,5 +1,6 @@
 import { combineRgb } from '@companion-module/base'
 import { R1_BLUE, R1_BLUE_FAST, R1_GREY, R1_TEXT } from './eq_dials.js'
+import { OP_RED } from './operate_dials.js'
 
 // Stream Deck+ presets for the U357N EQ (see eq_dials.js).
 // Place the touch-strip tiles on the third row and the knobs on the fourth row (the dials), same columns.
@@ -103,6 +104,49 @@ export function updatePresets(self) {
 			}
 		})
 
+		// Operate page (see operate_dials.js): power and mute on keys, level tile and knob on the strip and dial row.
+		const keyStyle = (text) => ({ text, size: 'auto', color: R1_TEXT, bgcolor: R1_GREY, show_topbar: false })
+		presets.op_key_power = {
+			type: 'button',
+			category: 'Operate (page 1)',
+			name: 'Key: power on/standby (blue = on)',
+			style: keyStyle(`Power\n${v('op_power_text')}`),
+			feedbacks: [{ feedbackId: 'PowerState', options: {}, style: { bgcolor: R1_BLUE, color: white } }],
+			steps: [{ down: [{ actionId: 'power_action', options: { power: -1 } }], up: [] }],
+		}
+		presets.op_key_mute = {
+			type: 'button',
+			category: 'Operate (page 1)',
+			name: 'Key: mute / unmute (red = muted)',
+			style: keyStyle(`Mute\n${v('op_mute_text')}`),
+			feedbacks: [{ feedbackId: 'ChannelState', options: { feedmute: 0 }, style: { bgcolor: OP_RED, color: white } }],
+			steps: [{ down: [{ actionId: 'toggelmute_action', options: { togglemute: -1 } }], up: [] }],
+		}
+		presets.op_tile_level = {
+			type: 'button',
+			category: 'Operate (page 1)',
+			name: 'Touch strip tile: amp level',
+			style: keyStyle(`Level\n${v('op_level_text')}`),
+			feedbacks: [],
+			steps: [{ down: [], up: [] }],
+		}
+		presets.op_knob_level = {
+			type: 'button',
+			category: 'Operate (page 1)',
+			name: 'Knob: amp level (0.5 dB per click, speed-up)',
+			style: keyStyle('Level'),
+			options: { rotaryActions: true },
+			feedbacks: [],
+			steps: [
+				{
+					down: [],
+					up: [],
+					rotate_left: [{ actionId: 'op_level', options: { step: -0.5, accel: 8, ticks: '$(this:delta)' } }],
+					rotate_right: [{ actionId: 'op_level', options: { step: 0.5, accel: 8, ticks: '$(this:delta)' } }],
+				},
+			],
+		}
+
 		// Input pages (see input_dials.js). Page "Inputs": M1-M4. Page "A1 / Delay / CPL".
 		// Touch tiles go on the third row, knobs on the fourth row, same columns.
 		const on = (item) => ({ feedbackId: 'in_on', options: { item }, style: { bgcolor: R1_BLUE, color: white } })
@@ -112,7 +156,7 @@ export function updatePresets(self) {
 				page: 'Inputs M1-M4',
 				id,
 				label: id.toUpperCase(),
-				text: `${id.toUpperCase()}\n${v(`in_${id}_gain_text`)}`,
+				text: `${id.toUpperCase()} ${v(`in_${id}_talker`)}\n${v(`in_${id}_gain_text`)}`,
 				tileDown: [{ actionId: 'in_toggle', options: { channel: id, mode: 'toggle' } }],
 				feedback: on(id),
 				step: 0.5,

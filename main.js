@@ -4,6 +4,7 @@ import { updateF } from './feedbacks.js'
 import { updatePresets } from './presets.js'
 import { initEqDials } from './eq_dials.js'
 import { initInputDials } from './input_dials.js'
+import { initOperateDials } from './operate_dials.js'
 import { updateV } from './variables.js'
 import { AmpPresets } from './amp_custom_class/amp-presets.js'
 import { OcaFilterDB } from './amp_custom_class/eq/OcaFilterDB.js'
@@ -141,6 +142,7 @@ class ModuleInstance extends InstanceBase {
 	initU357N(map) {
 		initEqDials(this)
 		initInputDials(this)
+		initOperateDials(this)
 		const mute = map.get('Config/Config_Mute')
 		if (mute) {
 			this.muteObj = [mute]
@@ -174,14 +176,14 @@ class ModuleInstance extends InstanceBase {
 	setAmpPower(power, type) {
 		this.powerState = !power
 		this.checkFeedbacks('PowerState')
-		this.setVariableValues({ amp_power: this.powerState })
+		this.setVariableValues({ amp_power: this.powerState, ...(this.type === 'U357N' ? { op_power_text: this.powerState ? 'ON' : 'STANDBY' } : {}) })
 	}
 
 	setAmpMute(index, mute) {
 		this.muteState[index] = mute
 		this.checkFeedbacks('ChannelState')
 		let varindex = `amp_mute_${index}`
-		this.setVariableValues({ [varindex]: mute })
+		this.setVariableValues({ [varindex]: mute, ...(this.type === 'U357N' && index === 0 ? { op_mute_text: mute ? 'MUTED' : 'Unmuted' } : {}) })
 	}
 
 	setAmpEqBypass(ch, eq, bypass) {
