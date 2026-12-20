@@ -601,11 +601,31 @@ export function updateA(self) {
 			],
 			callback: async (event) => {
 				if (!self.ready) return
-				const bandCount = self.config.type === '5D' ? 8 : 16
-				const channelOffset = bandCount * (self.config.type === '5D' ? 1 : 2)
-				const bandID = event.options.eqband + event.options.eq * bandCount + event.options.channel * channelOffset
-				const key = eqBandToObjKey(bandID, self.type).toString()
-				const eq = self.ampEqAgents.get(key)
+				let key
+				let eq
+				if (self.type === 'U357N') {
+					// U357N (seen in an R1 capture): 32 band objects Eq/Eq_Fg1..32 = 2 EQs x 16 bands, shared by channels A/B.
+					// EQ2 band 1 is Eq_Fg17 (ONo 0x111087ff). Looked up by role name, so no channel/band remapping applies.
+					const bandNo = event.options.eq * 16 + event.options.eqband
+					key = 'U357N_Eq_Fg' + bandNo
+					try {
+						// Cache the role map per connection; a reconnect gives a new remoteDevice and refreshes it
+						if (self.u357nRoleMap?.device !== self.remoteDevice) {
+							self.u357nRoleMap = { device: self.remoteDevice, map: self.remoteDevice.get_role_map() }
+						}
+						eq = (await self.u357nRoleMap.map).get('Eq/Eq_Fg' + bandNo)
+					} catch (e) {
+						self.u357nRoleMap = undefined
+						self.log('warn', 'EQ role map failed: ' + (e?.message ?? e))
+						return
+					}
+				} else {
+					const bandCount = self.config.type === '5D' ? 8 : 16
+					const channelOffset = bandCount * (self.config.type === '5D' ? 1 : 2)
+					const bandID = event.options.eqband + event.options.eq * bandCount + event.options.channel * channelOffset
+					key = eqBandToObjKey(bandID, self.type).toString()
+					eq = self.ampEqAgents.get(key)
+				}
 				if (!(eq instanceof OcaFilterDB)) {
 					self.log('warn', 'EQ band not found')
 					return
@@ -632,8 +652,8 @@ export function updateA(self) {
 						const lo = Number.isFinite(min) ? min : 20
 						const hi = Number.isFinite(max) ? max : 20000
 						target = Math.min(hi, Math.max(lo, target))
-						// Trim float noise (1059.4631 -> 1060). 3 significant digits is an assumption: check on hardware.
-						target = Number(target.toPrecision(3))
+						// Trim float noise only (1059.46309 -> 1059.46); R1 itself writes 1 Hz steps (1111, 1112, ...)
+						target = Math.round(target * 100) / 100
 						target = Math.min(hi, Math.max(lo, target))
 						if (target !== current) await eq.SetPreFrequency(target)
 					})
