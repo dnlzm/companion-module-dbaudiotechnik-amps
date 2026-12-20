@@ -549,6 +549,99 @@ export function updateA(self) {
 				}
 			},
 		},
+		eq_nudge_freq: {
+			name: 'EQ Nudge Frequency',
+			description:
+				'Raises or lowers the (primary) frequency of one EQ band by a step. Made for Stream Deck+ dials: use a negative step for "turn left".',
+			options: [
+				{
+					id: 'channel',
+					type: 'dropdown',
+					label: 'Channel',
+					choices: [
+						{ id: 0, label: 'A' },
+						{ id: 1, label: 'B' },
+						{ id: 2, label: 'C' },
+						{ id: 3, label: 'D' },
+					],
+					default: 0,
+				},
+				{
+					id: 'eq',
+					type: 'dropdown',
+					label: 'EQ Number',
+					choices: eqChoice(self.type),
+					default: 0,
+				},
+				{
+					id: 'eqband',
+					type: 'dropdown',
+					label: 'Band',
+					choices: eqBandChoice(self.type),
+					default: 1,
+				},
+				{
+					id: 'unit',
+					type: 'dropdown',
+					label: 'Step unit',
+					choices: [
+						{ id: 'octave', label: 'Fraction of an octave (1/N, constant musical step)' },
+						{ id: 'hz', label: 'Hz (fixed step)' },
+					],
+					default: 'octave',
+				},
+				{
+					id: 'step',
+					type: 'number',
+					label: 'Step (negative = down). Octave unit: N of 1/N octave, e.g. 12 = a semitone',
+					min: -20000,
+					max: 20000,
+					default: 12,
+				},
+			],
+			callback: async (event) => {
+				if (!self.ready) return
+				const bandCount = self.config.type === '5D' ? 8 : 16
+				const channelOffset = bandCount * (self.config.type === '5D' ? 1 : 2)
+				const bandID = event.options.eqband + event.options.eq * bandCount + event.options.channel * channelOffset
+				const key = eqBandToObjKey(bandID, self.type).toString()
+				const eq = self.ampEqAgents.get(key)
+				if (!(eq instanceof OcaFilterDB)) {
+					self.log('warn', 'EQ band not found')
+					return
+				}
+				const step = Number(event.options.step)
+				if (!Number.isFinite(step) || step === 0) return
+
+				// Fast dial turns send several nudges at once: run them one after another per band,
+				// so each one reads the value the previous one wrote.
+				if (!self.eqNudgeQueue) self.eqNudgeQueue = new Map()
+				const previous = self.eqNudgeQueue.get(key) ?? Promise.resolve()
+				const next = previous
+					.then(async () => {
+						// GetPreFrequency returns the value plus the device's own minimum and maximum
+						const reading = await eq.GetPreFrequency()
+						const [current, min, max] = reading.values ?? reading
+						let target
+						if (event.options.unit === 'hz') {
+							target = current + step
+						} else {
+							// 1/N octave: N = 12 gives +1/12 octave, N = -12 gives -1/12 octave (1/step keeps the sign)
+							target = current * Math.pow(2, 1 / step)
+						}
+						const lo = Number.isFinite(min) ? min : 20
+						const hi = Number.isFinite(max) ? max : 20000
+						target = Math.min(hi, Math.max(lo, target))
+						// Trim float noise (1059.4631 -> 1060). 3 significant digits is an assumption: check on hardware.
+						target = Number(target.toPrecision(3))
+						target = Math.min(hi, Math.max(lo, target))
+						if (target !== current) await eq.SetPreFrequency(target)
+					})
+					.catch((e) => self.log('warn', 'EQ nudge failed: ' + (e?.message ?? e)))
+				self.eqNudgeQueue.set(key, next)
+				await next
+			},
+		},
 		eq_set: {
 			name: 'EQ Set All Bands',
 			options: [
