@@ -1,8 +1,12 @@
 import { combineRgb } from '@companion-module/base'
 import { Types } from 'aes70'
 import { eqChoice } from './helper.js'
+import { eqDialFeedbacks } from './eq_dials.js'
+import { inputDialFeedbacks } from './input_dials.js'
 export async function updateF(self) {
 	self.setFeedbackDefinitions({
+		...(self.type === 'U357N' ? eqDialFeedbacks(self) : {}),
+		...(self.type === 'U357N' ? inputDialFeedbacks(self) : {}),
 		ChannelState: {
 			name: 'Muted Amp Channel Feedback',
 			type: 'boolean',

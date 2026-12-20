@@ -42,6 +42,7 @@ export let OcaFilterDB = define_custom_class(
 		['GetSecSlope', 4, 17, [], [OcaDBEQSlope]],
 		['SetSecSlope', 4, 18, [OcaDBEQSlope], []],
 		['SetBypass', 4, 20, [OcaInt8], [OcaInt8]],
+		['GetBypass', 4, 19, [], [OcaInt8]],
 	],
 	[
 		['PreFrequency', [OcaFloat32], 4, 1, false, false, null],

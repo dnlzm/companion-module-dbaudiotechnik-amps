@@ -1,6 +1,9 @@
 import { InstanceBase, Regex, runEntrypoint, InstanceStatus } from '@companion-module/base'
 import { updateA } from './actions.js'
 import { updateF } from './feedbacks.js'
+import { updatePresets } from './presets.js'
+import { initEqDials } from './eq_dials.js'
+import { initInputDials } from './input_dials.js'
 import { updateV } from './variables.js'
 import { AmpPresets } from './amp_custom_class/amp-presets.js'
 import { OcaFilterDB } from './amp_custom_class/eq/OcaFilterDB.js'
@@ -116,10 +119,50 @@ class ModuleInstance extends InstanceBase {
 				return 50014
 			case 'D90':
 				return 50014
+			case 'U357N':
+				return 50014
 			case 'custom':
 				return this.config.port
 			default:
 				return 30013
+		}
+	}
+
+	// Mute object for a channel index. Amps with one global mute (U357N) answer every channel with it.
+	getMuteObj(index) {
+		if (this.muteObj.length === 1) return this.muteObj[0]
+		const obj = this.muteObj[index]
+		if (!obj) this.log('error', 'No mute object for channel index ' + index + ' (found ' + this.muteObj.length + ')')
+		return obj
+	}
+
+	// U357N: single Config/Config_Mute (OcaMute) for the whole amp, power switch and power hours.
+	// EQ, delay, presets etc. use other roles than the Dx family and are not mapped yet.
+	initU357N(map) {
+		initEqDials(this)
+		initInputDials(this)
+		const mute = map.get('Config/Config_Mute')
+		if (mute) {
+			this.muteObj = [mute]
+			const apply = (state) => {
+				for (let i = 0; i < this.muteState.length; i++) this.setAmpMute(i, state === Types.OcaMuteState.Muted)
+			}
+			mute.GetState().then(apply)
+			mute.OnStateChanged.subscribe(apply)
+		} else {
+			this.log('error', 'U357N: role Config/Config_Mute not found')
+		}
+		const power = map.get(this.getPowerPath(this.type))
+		if (power) {
+			this.powerObj = power
+			power.GetPosition().then((v) => this.setAmpPower(v.item(0) === 0, this.type))
+			power.OnPositionChanged.subscribe((val) => this.setAmpPower(val === 0, this.type))
+		}
+		const hours = map.get(this.getPowerHourPath(this.type))
+		if (hours) {
+			this.intervalPower = setInterval(() => {
+				hours.GetReading().then((v) => this.setAmpPowerHours(v.values[0]))
+			}, 10000)
 		}
 	}
 
@@ -411,6 +454,7 @@ class ModuleInstance extends InstanceBase {
 
 					this.updateActions() // export actions
 					this.updateFeedbacks() // export feedbacks
+					this.updatePresetDefinitions() // export presets (dial presets)
 
 					this.remoteDevice.DeviceManager.GetModelDescription().then((value) => {
 						this.info['type'] = value.Name
@@ -428,6 +472,11 @@ class ModuleInstance extends InstanceBase {
 							})
 					})
 					this.remoteDevice.get_role_map().then(async (map) => {
+						if (this.type === 'U357N') {
+							// Different object model (one Config_Mute, no per-channel objects): see initU357N()
+							this.initU357N(map)
+							return
+						}
 						this.readAmpSpeakerIDs(map)
 						this.readAmpDelay(map)
 						this.readAmpDelayState(map)
@@ -588,7 +637,8 @@ class ModuleInstance extends InstanceBase {
 							this.ampPresetAgent = map.get('AmpPresets')
 						}
 					})
-					this.remoteDevice.get_device_tree().then((tree) => {
+					// U357N has a single mute object that initU357N() finds by role, so no tree scan is needed
+					;(this.type === 'U357N' ? Promise.resolve([]) : this.remoteDevice.get_device_tree()).then((tree) => {
 						var i = 0
 						tree.forEach((treeobj) => {
 							if (Array.isArray(treeobj)) {
@@ -634,9 +684,11 @@ class ModuleInstance extends InstanceBase {
 	// When module gets deleted
 	async destroy() {
 		clearInterval(this.intervalPower)
-		this.aescon.removeAllEventListeners()
-		if (!this.aescon.is_closed()) {
-			this.aescon.close()
+		if (this.aescon) {
+			this.aescon.removeAllEventListeners()
+			if (!this.aescon.is_closed()) {
+				this.aescon.close()
+			}
 		}
 		this.updateStatus(InstanceStatus.Disconnected)
 		this.log('debug', 'destroy')
@@ -682,6 +734,7 @@ class ModuleInstance extends InstanceBase {
 					{ id: 'D40', label: 'D40' },
 					{ id: 'D80', label: 'D80' },
 					{ id: 'D90', label: 'D90' },
+					{ id: 'U357N', label: 'U357N' },
 					{ id: 'custom', label: 'Custom' },
 				],
 				default: 'D20',
@@ -704,6 +757,10 @@ class ModuleInstance extends InstanceBase {
 
 	updateFeedbacks() {
 		updateF(this)
+	}
+
+	updatePresetDefinitions() {
+		updatePresets(this)
 	}
 
 	updateVariableDefinitions() {

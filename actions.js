@@ -13,9 +13,13 @@ import {
 } from './helper.js'
 import { OcaDBEQShape } from './amp_custom_class/eq/types/OcaDBEQShape.js'
 import { OcaDBEQSlope } from './amp_custom_class/eq/types/OcaDBEQSlope.js'
+import { eqDialActions } from './eq_dials.js'
+import { inputDialActions } from './input_dials.js'
 
 export function updateA(self) {
 	self.setActionDefinitions({
+		...(self.type === 'U357N' ? eqDialActions(self) : {}),
+		...(self.type === 'U357N' ? inputDialActions(self) : {}),
 		power_action: {
 			name: 'Change Power State',
 			options: [
@@ -120,7 +124,7 @@ export function updateA(self) {
 								})
 						})
 					} else {
-						self.muteObj[event.options.mute]
+						self.getMuteObj(event.options.mute)
 							.SetState(Types.OcaMuteState.Muted)
 							.then(() => {
 								self.log('info', 'Mute Ch: ' + numberToChar(event.options.mute))
@@ -163,7 +167,7 @@ export function updateA(self) {
 								})
 						})
 					} else {
-						self.muteObj[event.options.unmute]
+						self.getMuteObj(event.options.unmute)
 							.SetState(Types.OcaMuteState.Unmuted)
 							.then(() => {
 								self.log('info', 'Unmute Ch: ' + numberToChar(event.options.unmute))
@@ -932,11 +936,11 @@ export function updateA(self) {
 								})
 						})
 					} else {
-						self.muteObj[event.options.togglemute]
+						self.getMuteObj(event.options.togglemute)
 							.GetState()
 							.then((v) => {
 								if (v === Types.OcaMuteState.Muted) {
-									self.muteObj[event.options.togglemute]
+									self.getMuteObj(event.options.togglemute)
 										.SetState(Types.OcaMuteState.Unmuted)
 										.then(() => {
 											self.log('info', 'Unmute Ch: ' + numberToChar(event.options.togglemute))
@@ -945,7 +949,7 @@ export function updateA(self) {
 											self.log('error', err.toString())
 										})
 								} else {
-									self.muteObj[event.options.togglemute]
+									self.getMuteObj(event.options.togglemute)
 										.SetState(Types.OcaMuteState.Muted)
 										.then(() => {
 											self.log('info', 'Mute Ch: ' + numberToChar(event.options.togglemute))
