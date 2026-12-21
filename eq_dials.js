@@ -1,9 +1,12 @@
 import { combineRgb } from '@companion-module/base'
 import { OcaFilterDB } from './amp_custom_class/eq/OcaFilterDB.js'
 
-// Four Stream Deck+ dials for the U357N EQ: band selection, frequency, Q and gain.
-// The amp has 32 band objects Eq/Eq_Fg1..32 = EQ1 bands 1-16, then EQ2 bands 1-16 (shared by channels A and B).
-// Dial 1 picks the band; the other dials act on the selected band.
+// Four Stream Deck+ dials for the EQ: band selection, frequency, Q and gain (U357N and D90).
+// Both amps have two EQs of 16 bands (band number 1-32 = EQ1 bands 1-16, then EQ2 bands 1-16).
+// Dial 1 picks the band; the other dials act on the selected band (of the selected channel on the D90).
+// Object layout per model (Eq_Fg roles, ONo = 0x1RR087ff + channel bits at 15+, RR = record):
+//  - U357N: 32 objects Eq/Eq_Fg1..32, shared by both channels (one set of bands for the whole amp).
+//  - D90: 128 objects Eq/Eq_Fg1..128 = 32 records x 4 channels, Eq_Fg<(band - 1) * 4 + channel> (channel 1-4 = A-D).
 
 const BAND_COUNT = 32
 const BANDS_PER_EQ = 16
@@ -19,6 +22,8 @@ const isShelf = (shape) => shape === SHAPE_LOW_SHELF || shape === SHAPE_HIGH_SHE
 const SHAPE_NAMES = ['Off', 'PEQ', 'Notch', 'LoShelv', 'HiShelv', 'Asym.']
 // R1 colours (taken from its help screenshots): grey panel, blue for what is switched on
 export const R1_BLUE = combineRgb(0x1b, 0x78, 0xa3)
+// d&b green of the group headers and fader fills in R1 (#8cb45a is the lighter fader fill)
+export const R1_GREEN = combineRgb(0x73, 0x96, 0x46)
 export const R1_GREY = combineRgb(0x53, 0x53, 0x53)
 export const R1_TEXT = combineRgb(0xdf, 0xe1, 0xe3)
 // R1 follows the OS locale; on a German system it shows 0,70 and 1,92 oct
@@ -27,10 +32,22 @@ const DECIMAL = ','
 const SHAPE_CYCLE = [1, 2, 3, 4]
 const DEFAULTS = { freq: 1000, q: 0.7, gain: 0 }
 
+const EQ_MODELS = {
+	U357N: { channels: 1, role: (_ch, n) => 'Eq/Eq_Fg' + n },
+	D90: { channels: 4, role: (ch, n) => 'Eq/Eq_Fg' + ((n - 1) * 4 + ch + 1) },
+}
+const CHANNEL_LETTERS = ['A', 'B', 'C', 'D']
+export const hasEqDials = (type) => type in EQ_MODELS
+const eqModel = (self) => EQ_MODELS[self.type] ?? EQ_MODELS.U357N
+// Role name of band n (1-32) on channel ch (0-3; the selected one by default)
+const roleOf = (self, n, ch = self.eqChannel ?? 0) => eqModel(self).role(ch, n)
+
 export const eqDialVariables = [
 	{ variableId: 'eq_sel_band', name: 'EQ dials: selected band number (1-32)' },
 	{ variableId: 'eq_sel_label', name: 'EQ dials: selected band, e.g. EQ2.3' },
-	{ variableId: 'eq_sel_shape', name: 'EQ dials: shape of the selected band' },
+	{ variableId: 'eq_sel_channel', name: 'EQ dials: selected channel number (1-4, D90 only)' },
+	{ variableId: 'eq_sel_channel_text', name: 'EQ dials: selected channel, e.g. Channel B (D90 only)' },
+{ variableId: 'eq_sel_shape', name: 'EQ dials: shape of the selected band' },
 	{ variableId: 'eq_sel_freq', name: 'EQ dials: frequency (Hz) of the selected band' },
 	{ variableId: 'eq_sel_freq_text', name: 'EQ dials: frequency text as R1 shows it, e.g. 1000 Hz' },
 	{ variableId: 'eq_sel_q', name: 'EQ dials: Q of the selected band' },
@@ -76,11 +93,11 @@ export function round(value, decimals) {
 }
 
 // Band object by number. The role map is cached per connection (a reconnect creates a new remoteDevice).
-async function getBand(self, n) {
+async function getBand(self, n, ch = self.eqChannel ?? 0) {
 	if (self.dialRoleMap?.device !== self.remoteDevice) {
 		self.dialRoleMap = { device: self.remoteDevice, map: self.remoteDevice.get_role_map() }
 	}
-	const eq = (await self.dialRoleMap.map).get('Eq/Eq_Fg' + n)
+	const eq = (await self.dialRoleMap.map).get(roleOf(self, n, ch))
 	if (!(eq instanceof OcaFilterDB)) throw new Error('EQ band ' + n + ' not found')
 	return eq
 }
@@ -117,7 +134,10 @@ async function refreshSelected(self) {
 		eq_sel_label: bandLabel(n),
 		eq_sel_eqs_text: n <= BANDS_PER_EQ ? '[EQ1]  EQ2' : 'EQ1  [EQ2]',
 		eq_sel_bandno_text: `Band ${((n - 1) % BANDS_PER_EQ) + 1}`,
+		eq_sel_channel: (self.eqChannel ?? 0) + 1,
+		eq_sel_channel_text: eqModel(self).channels > 1 ? `Channel ${CHANNEL_LETTERS[self.eqChannel ?? 0]}` : '',
 	}
+	const key = roleOf(self, n)
 	try {
 		const eq = await getBand(self, n)
 		const b = await readBand(eq)
@@ -125,8 +145,8 @@ async function refreshSelected(self) {
 		try {
 			const raw = await eq.GetBypass()
 			const flag = Number(raw?.value ?? raw)
-			if (flag === 0) self.eqBypassed.add(n)
-			else self.eqBypassed.delete(n)
+			if (flag === 0) self.eqBypassed.add(key)
+			else self.eqBypassed.delete(key)
 			vars.eq_sel_bypass = flag
 		} catch {
 			// older firmware: keep the remembered state
@@ -139,7 +159,7 @@ async function refreshSelected(self) {
 			eq_sel_q_title: isShelf(b.shape) ? 'Slope' : 'Q',
 			eq_sel_q_text: isShelf(b.shape) ? `${SLOPE_DB[b.slope - 1] ?? '?'} dB/oct` : num(b.q, 2),
 			eq_sel_bw_text: bandwidthText(b.q),
-			eq_sel_active: isActive(b, self.eqBypassed?.has(n)) ? 1 : 0,
+			eq_sel_active: isActive(b, self.eqBypassed?.has(key)) ? 1 : 0,
 			eq_sel_gain: round(b.gain, 1),
 			eq_sel_gain_text: gainText(b.gain),
 		})
@@ -147,7 +167,7 @@ async function refreshSelected(self) {
 		self.log('warn', 'EQ dials: could not read ' + bandLabel(n) + ': ' + (e?.message ?? e))
 	}
 	self.setVariableValues(vars)
-	self.checkFeedbacks('eq_sel_active')
+	self.checkFeedbacks('eq_sel_active', 'eq_channel_is')
 }
 
 // All dial actions run one after another: a fast turn sends many clicks and each must read what the last one wrote
@@ -293,6 +313,37 @@ export function eqDialActions(self) {
 				await enqueue(self, 'select', () => refreshSelected(self))
 			},
 		},
+		eq_sel_channel: {
+			name: 'EQ dial: select channel (A-D, wraps; D90)',
+			description: 'Chooses which channel the EQ dials act on. The band selection stays. Amps with one EQ for the whole amp ignore it.',
+			options: [
+				{
+					id: 'mode',
+					type: 'dropdown',
+					label: 'Mode',
+					choices: [
+						{ id: 'step', label: 'Step by N channels' },
+						{ id: 'set', label: 'Go to channel number' },
+					],
+					default: 'step',
+				},
+				{ id: 'value', type: 'number', label: 'N (step) or channel 1-4 (go to)', min: -4, max: 4, default: 1 },
+				ticksOption,
+			],
+			callback: async (event) => {
+				if (!self.ready) return
+				const count = eqModel(self).channels
+				if (count < 2) return
+				const value = Number(event.options.value) * (event.options.mode === 'set' ? 1 : ticksOf(event))
+				if (!Number.isFinite(value)) return
+				const current = self.eqChannel ?? 0
+				self.eqChannel =
+					event.options.mode === 'set' ? clamp(Math.round(value) - 1, 0, count - 1) : (((current + Math.round(value)) % count) + count) % count
+				await enqueue(self, 'channel', () => refreshSelected(self))
+				// Other pages (inputs, delay, level, mute) show the same channel
+				for (const listener of self.channelListeners ?? []) listener()
+},
+		},
 		eq_knob_hold: {
 			name: 'EQ dial: knob pushed / released (push-and-turn)',
 			description:
@@ -354,10 +405,11 @@ export function eqDialActions(self) {
 				}
 				await enqueue(self, 'enable', async () => {
 					const n = self.eqSelected
-					const bypass = event.options.mode === 'toggle' ? !self.eqBypassed.has(n) : event.options.mode === 'off'
+					const key = roleOf(self, n)
+					const bypass = event.options.mode === 'toggle' ? !self.eqBypassed.has(key) : event.options.mode === 'off'
 					await (await getBand(self, n)).SetBypass(bypass ? 0 : 1)
-					if (bypass) self.eqBypassed.add(n)
-					else self.eqBypassed.delete(n)
+					if (bypass) self.eqBypassed.add(key)
+					else self.eqBypassed.delete(key)
 					await refreshSelected(self)
 				})
 			},
@@ -504,6 +556,14 @@ export function eqDialFeedbacks(self) {
 			callback: () => self.getVariableValue('eq_sel_active') === 1,
 		},
 		...eqFastFeedback(self),
+		eq_channel_is: {
+			name: 'EQ dial: channel is the selected one (D90)',
+			type: 'boolean',
+			description: 'True while the given channel is the one the dials act on. Green (R1 group header) by default.',
+			defaultStyle: { bgcolor: R1_GREEN, color: combineRgb(255, 255, 255) },
+			options: [{ id: 'channel', type: 'number', label: 'Channel (1-4 = A-D)', min: 1, max: 4, default: 1 }],
+			callback: (feedback) => (self.eqChannel ?? 0) + 1 === Number(feedback.options.channel),
+		},
 	}
 }
 
@@ -525,6 +585,8 @@ function eqFastFeedback(self) {
 // Show the first band as soon as the amp is connected
 export function initEqDials(self) {
 	self.eqSelected = 1
+	self.eqChannel = 0
+	self.channelListeners = []
 	self.eqDialQueue = Promise.resolve()
 	self.eqBypassed = new Set()
 	self.eqKnobHeld = {}
@@ -541,13 +603,15 @@ async function loadFromAmp(self) {
 	try {
 		const bypassed = new Set()
 		let known = 0
-		for (let n = 1; n <= BAND_COUNT; n++) {
-			try {
-				const value = await (await getBand(self, n)).GetBypass()
-				known++
-				if (Number(value?.value ?? value) === 0) bypassed.add(n)
-			} catch (e) {
-				if (n === 1) throw e
+		for (let ch = 0; ch < eqModel(self).channels; ch++) {
+			for (let n = 1; n <= BAND_COUNT; n++) {
+				try {
+					const value = await (await getBand(self, n, ch)).GetBypass()
+					known++
+					if (Number(value?.value ?? value) === 0) bypassed.add(roleOf(self, n, ch))
+				} catch (e) {
+					if (n === 1 && ch === 0) throw e
+				}
 			}
 		}
 		if (self.remoteDevice !== device) return
@@ -574,18 +638,22 @@ async function subscribeChanges(self, device) {
 			if (self.remoteDevice === device) enqueue(self, 'follow', () => refreshSelected(self))
 		}, 150)
 	}
-	for (let n = 1; n <= BAND_COUNT; n++) {
-		const eq = await getBand(self, n)
-		for (const name of WATCHED) {
-			await eq[name]?.subscribe?.(() => {
-				if (self.remoteDevice === device && self.eqSelected === n) refreshLater()
+	for (let ch = 0; ch < eqModel(self).channels; ch++) {
+		for (let n = 1; n <= BAND_COUNT; n++) {
+			const eq = await getBand(self, n, ch)
+			const key = roleOf(self, n, ch)
+			const selected = () => self.eqSelected === n && (self.eqChannel ?? 0) === ch
+			for (const name of WATCHED) {
+				await eq[name]?.subscribe?.(() => {
+					if (self.remoteDevice === device && selected()) refreshLater()
+				})
+			}
+			await eq.OnBypassChanged?.subscribe?.((value) => {
+				if (self.remoteDevice !== device) return
+				if (Number(value?.value ?? value) === 0) self.eqBypassed.add(key)
+				else self.eqBypassed.delete(key)
+				if (selected()) refreshLater()
 			})
 		}
-		await eq.OnBypassChanged?.subscribe?.((value) => {
-			if (self.remoteDevice !== device) return
-			if (Number(value?.value ?? value) === 0) self.eqBypassed.add(n)
-			else self.eqBypassed.delete(n)
-			if (self.eqSelected === n) refreshLater()
-		})
 	}
 }

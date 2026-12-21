@@ -1,4 +1,4 @@
-import { eqDialVariables } from './eq_dials.js'
+import { eqDialVariables, hasEqDials } from './eq_dials.js'
 import { inputDialVariables } from './input_dials.js'
 import { operateVariables } from './operate_dials.js'
 export async function updateV(self) {
@@ -92,5 +92,5 @@ export async function updateV(self) {
 		)
 	}
 
-	self.setVariableDefinitions([...varList, ...eqDialVariables, ...(self.type === 'U357N' ? [...inputDialVariables, ...operateVariables] : [])])
+	self.setVariableDefinitions([...varList, ...eqDialVariables, ...(hasEqDials(self.type) ? [...inputDialVariables(self), ...operateVariables] : [])])
 }

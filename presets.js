@@ -1,5 +1,5 @@
 import { combineRgb } from '@companion-module/base'
-import { R1_BLUE, R1_BLUE_FAST, R1_GREY, R1_TEXT } from './eq_dials.js'
+import { R1_BLUE, R1_BLUE_FAST, R1_GREEN, R1_GREY, R1_TEXT, hasEqDials } from './eq_dials.js'
 import { OP_RED } from './operate_dials.js'
 
 // Stream Deck+ presets for the U357N EQ (see eq_dials.js).
@@ -14,7 +14,7 @@ import { OP_RED } from './operate_dials.js'
 
 export function updatePresets(self) {
 	const presets = {}
-	if (self.type === 'U357N') {
+	if (hasEqDials(self.type)) {
 		const v = (name) => `$(${self.label}:${name})`
 		const hold = (knob, held) => ({ actionId: 'eq_knob_hold', options: { knob, held } })
 		const toggleOn = { actionId: 'eq_sel_enable', options: { mode: 'toggle' } }
@@ -104,6 +104,29 @@ export function updatePresets(self) {
 			}
 		})
 
+		if (self.type === 'D90') {
+			// Each press selects the next channel (A-D); the band selection stays, so the same band can be compared across channels
+			presets.eq_tile_channel = {
+				type: 'button',
+				category: 'EQ touch strip (3rd row)',
+				name: 'Channel: touch = next channel A-D (D90)',
+				style: { text: `Channel\n${v('eq_sel_channel_text')}`, size: 'auto', color: R1_TEXT, bgcolor: R1_GREY, show_topbar: false },
+				feedbacks: [],
+				steps: [{ down: [{ actionId: 'eq_sel_channel', options: { mode: 'step', value: 1, ticks: '1' } }], up: [] }],
+			}
+			// Keys that jump straight to a channel; every page (EQ, inputs, delay, level, mute) follows the selection
+			;['A', 'B', 'C', 'D'].forEach((letter, i) => {
+				presets[`ch_key_${letter}`] = {
+					type: 'button',
+					category: 'Channel select (keys)',
+					name: `Key: channel ${letter} (green = selected)`,
+					style: { text: `Ch ${letter}`, size: 'auto', color: R1_TEXT, bgcolor: R1_GREY, show_topbar: false },
+					feedbacks: [{ feedbackId: 'eq_channel_is', options: { channel: i + 1 }, style: { bgcolor: R1_GREEN, color: white } }],
+					steps: [{ down: [{ actionId: 'eq_sel_channel', options: { mode: 'set', value: i + 1, ticks: '1' } }], up: [] }],
+				}
+			})
+		}
+
 		// Operate page (see operate_dials.js): power and mute on keys, level tile and knob on the strip and dial row.
 		const keyStyle = (text) => ({ text, size: 'auto', color: R1_TEXT, bgcolor: R1_GREY, show_topbar: false })
 		presets.op_key_power = {
@@ -114,6 +137,36 @@ export function updatePresets(self) {
 			feedbacks: [{ feedbackId: 'PowerState', options: {}, style: { bgcolor: R1_BLUE, color: white } }],
 			steps: [{ down: [{ actionId: 'power_action', options: { power: -1 } }], up: [] }],
 		}
+		if (self.type === 'D90') {
+			// D90 Operate page: one level tile and knob per channel. Touching a tile toggles that channel's mute (red = muted).
+			;['A', 'B', 'C', 'D'].forEach((letter, i) => {
+				const n = i + 1
+				presets[`op_tile_level_${letter}`] = {
+					type: 'button',
+					category: 'Operate: touch strip (3rd row)',
+					name: `Tile ${n}: level channel ${letter}, touch = mute (red = muted)`,
+					style: keyStyle(`${letter}\n${v(`op_ch${n}_level_text`)}`),
+					feedbacks: [{ feedbackId: 'op_muted', options: { channel: String(n) }, style: { bgcolor: OP_RED, color: white } }],
+					steps: [{ down: [{ actionId: 'op_mute', options: { mode: 'toggle', channel: String(n) } }], up: [] }],
+				}
+				presets[`op_knob_level_${letter}`] = {
+					type: 'button',
+					category: 'Operate: knobs (4th row)',
+					name: `Knob ${n}: level channel ${letter} (0.5 dB per click, speed-up)`,
+					style: keyStyle(`Level ${letter}`),
+					options: { rotaryActions: true },
+					feedbacks: [{ feedbackId: 'op_muted', options: { channel: String(n) }, style: { bgcolor: OP_RED, color: white } }],
+					steps: [
+						{
+							down: [],
+							up: [],
+							rotate_left: [{ actionId: 'op_level', options: { step: -0.5, accel: 8, ticks: '$(this:delta)', channel: String(n) } }],
+							rotate_right: [{ actionId: 'op_level', options: { step: 0.5, accel: 8, ticks: '$(this:delta)', channel: String(n) } }],
+						},
+					],
+				}
+			})
+		} else {
 		presets.op_key_mute = {
 			type: 'button',
 			category: 'Operate (page 1)',
@@ -146,36 +199,53 @@ export function updatePresets(self) {
 				},
 			],
 		}
+		}
 
 		// Input pages (see input_dials.js). Page "Inputs": M1-M4. Page "A1 / Delay / CPL".
 		// Touch tiles go on the third row, knobs on the fourth row, same columns.
 		const on = (item) => ({ feedbackId: 'in_on', options: { item }, style: { bgcolor: R1_BLUE, color: white } })
 		const gainRotate = (channel) => (step) => [{ actionId: 'in_gain', options: { channel, step, accel: 8, ticks: '$(this:delta)' } }]
+		// U357N: one page M1-M4 and A1 next to delay/CPL. D90: the four pages of R1's Input routing (M1-M4, M5-M8,
+		// D1-D4, A1-A4), each with routing on/off on the tile and gain on the knob; A1 stays on the delay/CPL page only
+		// on the U357N, because the D90 has A1 on its own page.
+		const inputPages =
+			self.type === 'D90'
+				? [
+						{ page: 'Inputs M1-M4', ids: ['m1', 'm2', 'm3', 'm4'] },
+						{ page: 'Inputs M5-M8', ids: ['m5', 'm6', 'm7', 'm8'] },
+						{ page: 'Inputs D1-D4', ids: ['d1', 'd2', 'd3', 'd4'] },
+						{ page: 'Inputs A1-A4', ids: ['a1', 'a2', 'a3', 'a4'] },
+					]
+				: [{ page: 'Inputs M1-M4', ids: ['m1', 'm2', 'm3', 'm4'] }]
 		const inputs = [
-			...['m1', 'm2', 'm3', 'm4'].map((id) => ({
-				page: 'Inputs M1-M4',
+			...inputPages.flatMap((p) => p.ids.map((id) => ({ ...p, id }))).map(({ page, id }) => ({
+				page,
 				id,
 				label: id.toUpperCase(),
-				text: `${id.toUpperCase()} ${v(`in_${id}_talker`)}\n${v(`in_${id}_gain_text`)}`,
+				text: `${id.toUpperCase()}${id.startsWith('m') ? ' ' + v(`in_${id}_talker`) : ''}\n${v(`in_${id}_gain_text`)}`,
 				tileDown: [{ actionId: 'in_toggle', options: { channel: id, mode: 'toggle' } }],
 				feedback: on(id),
 				step: 0.5,
 				rotate: gainRotate(id),
 				what: 'input gain',
 			})),
+			...(self.type === 'D90'
+				? []
+				: [
+						{
+							page: 'A1, Delay, CPL',
+							id: 'a1',
+							label: 'A1',
+							text: `A1\n${v('in_a1_gain_text')}`,
+							tileDown: [{ actionId: 'in_toggle', options: { channel: 'a1', mode: 'toggle' } }],
+							feedback: on('a1'),
+							step: 0.5,
+							rotate: gainRotate('a1'),
+							what: 'input gain',
+						},
+					]),
 			{
-				page: 'A1, Delay, CPL',
-				id: 'a1',
-				label: 'A1',
-				text: `A1\n${v('in_a1_gain_text')}`,
-				tileDown: [{ actionId: 'in_toggle', options: { channel: 'a1', mode: 'toggle' } }],
-				feedback: on('a1'),
-				step: 0.5,
-				rotate: gainRotate('a1'),
-				what: 'input gain',
-			},
-			{
-				page: 'A1, Delay, CPL',
+				page: self.type === 'D90' ? 'Delay, CPL' : 'A1, Delay, CPL',
 				id: 'delay',
 				label: 'Delay',
 				text: `Delay\n${v('in_delay_text')}`,
@@ -187,7 +257,7 @@ export function updatePresets(self) {
 				what: 'delay (push = on/off)',
 			},
 			{
-				page: 'A1, Delay, CPL',
+				page: self.type === 'D90' ? 'Delay, CPL' : 'A1, Delay, CPL',
 				id: 'cpl',
 				label: 'CPL',
 				text: `CPL\n${v('in_cpl_text')}`,

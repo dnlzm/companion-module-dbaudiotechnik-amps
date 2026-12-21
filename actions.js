@@ -13,15 +13,15 @@ import {
 } from './helper.js'
 import { OcaDBEQShape } from './amp_custom_class/eq/types/OcaDBEQShape.js'
 import { OcaDBEQSlope } from './amp_custom_class/eq/types/OcaDBEQSlope.js'
-import { eqDialActions } from './eq_dials.js'
+import { eqDialActions, hasEqDials } from './eq_dials.js'
 import { inputDialActions } from './input_dials.js'
 import { operateDialActions } from './operate_dials.js'
 
 export function updateA(self) {
 	self.setActionDefinitions({
-		...(self.type === 'U357N' ? eqDialActions(self) : {}),
-		...(self.type === 'U357N' ? inputDialActions(self) : {}),
-		...(self.type === 'U357N' ? operateDialActions(self) : {}),
+		...(hasEqDials(self.type) ? eqDialActions(self) : {}),
+		...(hasEqDials(self.type) ? inputDialActions(self) : {}),
+		...(hasEqDials(self.type) ? operateDialActions(self) : {}),
 		power_action: {
 			name: 'Change Power State',
 			options: [

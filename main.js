@@ -176,7 +176,7 @@ class ModuleInstance extends InstanceBase {
 	setAmpPower(power, type) {
 		this.powerState = !power
 		this.checkFeedbacks('PowerState')
-		this.setVariableValues({ amp_power: this.powerState, ...(this.type === 'U357N' ? { op_power_text: this.powerState ? 'ON' : 'STANDBY' } : {}) })
+		this.setVariableValues({ amp_power: this.powerState, ...(this.type === 'U357N' || this.type === 'D90' ? { op_power_text: this.powerState ? 'ON' : 'STANDBY' } : {}) })
 	}
 
 	setAmpMute(index, mute) {
@@ -479,6 +479,12 @@ class ModuleInstance extends InstanceBase {
 							this.initU357N(map)
 							return
 						}
+						// D90: the legacy per-channel init below stays; the EQ dials use their own role table (eq_dials.js)
+						if (this.type === 'D90') {
+								initEqDials(this)
+								initInputDials(this)
+								initOperateDials(this)
+							}
 						this.readAmpSpeakerIDs(map)
 						this.readAmpDelay(map)
 						this.readAmpDelayState(map)
