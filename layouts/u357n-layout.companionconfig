@@ -8402,61 +8402,6 @@
  },
  "connections": {
   "items": {
-   "jniuLH6wNC74jpYlTDSwq": {
-    "moduleInstanceType": "connection",
-    "moduleId": "dbaudiotechnik-amps",
-    "moduleVersionId": "1.2.0",
-    "label": "d_b-Amps",
-    "config": {
-     "host": "0.0.0.0",
-     "type": "custom",
-     "port": 50014
-    },
-    "isFirstInit": false,
-    "lastUpgradeIndex": -1,
-    "enabled": false,
-    "sortOrder": 1,
-    "updatePolicy": "stable",
-    "secrets": {},
-    "exported": "complete"
-   },
-   "rE8geM6hiCdQmw5C06_6H": {
-    "moduleInstanceType": "connection",
-    "moduleId": "foobar2000-foobar2000",
-    "moduleVersionId": "1.0.4",
-    "label": "foobar2000",
-    "config": {
-     "host": "127.0.0.1",
-     "port": 8880,
-     "updateFrequency": 1000,
-     "decimalPlaces": 3
-    },
-    "isFirstInit": false,
-    "lastUpgradeIndex": -1,
-    "enabled": false,
-    "sortOrder": 2,
-    "updatePolicy": "stable",
-    "secrets": {},
-    "exported": "complete"
-   },
-   "hOyCG7lSj3JBlknoaD9h9": {
-    "moduleInstanceType": "connection",
-    "moduleId": "dbaudiotechnik-amps",
-    "moduleVersionId": "1.2.1",
-    "label": "d_b-Amps-v121",
-    "config": {
-     "host": "0.0.0.0",
-     "type": "custom",
-     "port": 50014
-    },
-    "isFirstInit": false,
-    "lastUpgradeIndex": -1,
-    "enabled": false,
-    "sortOrder": 3,
-    "updatePolicy": "stable",
-    "secrets": {},
-    "exported": "complete"
-   },
    "x6lAIPzCXrfT1sSXc7IJY": {
     "moduleInstanceType": "connection",
     "moduleId": "dbaudiotechnik-amps",
